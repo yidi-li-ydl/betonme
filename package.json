@@ -1,0 +1,1 @@
+{"name":"betonme","private":true,"type":"module","scripts":{"build":"node build.mjs","dev":"python3 -m http.server 8786 --bind 127.0.0.1 --directory dist","test":"node --test test.mjs"},"dependencies":{"@openzeppelin/contracts":"5.4.0","ethers":"6.15.0","solc":"0.8.30"},"devDependencies":{"ganache":"7.9.2"}}

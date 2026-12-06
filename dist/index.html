@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BetOnMe · Goal commitments</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <a class="brand" href="./"><span class="mark">✓</span> BetOnMe</a>
+  <span class="network">Arbitrum Sepolia</span>
+</header>
+<main>
+  <section class="hero">
+    <div><h1>Put your money<br>where your <em>goals are.</em></h1>
+    <p>Hit your goal, keep your stake. Miss it, the escrow sends it to your chosen beneficiary.</p></div>
+    <div class="hero-art" aria-hidden="true"><span>✓</span></div>
+  </section>
+  <div class="toolbar">
+    <nav aria-label="Mode"><button id="demo" aria-pressed="true">Practice</button><button id="live" aria-pressed="false">Testnet</button></nav>
+    <button id="connect" hidden>Connect wallet</button>
+  </div>
+  <p id="mode-note">Practice mode simulates outcomes without a wallet or transactions.</p>
+  <details id="setup" hidden>
+    <summary>Testnet contract setup</summary>
+    <form id="attach"><label>BetOnMe contract address<input id="address" placeholder="0x…" required></label><button>Load contract</button></form>
+    <button id="deploy" type="button">Deploy new contract</button>
+    <a id="explorer" target="_blank" rel="noopener" hidden>View contract on Arbiscan</a>
+  </details>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <div class="grid">
+    <section class="panel">
+      <h2>New commitment</h2>
+      <form id="create">
+        <label>What will you commit to?<input name="goal" required maxlength="160" placeholder="Go to the gym 20 times"></label>
+        <label>Stake in test USDC<input name="amount" required type="number" min="0.000001" step="0.000001" value="100"></label>
+        <div id="chain-fields" hidden>
+          <label>Referee wallet<input name="referee" placeholder="0x…"></label>
+          <label>Beneficiary wallet<input name="beneficiary" placeholder="0x…"></label>
+          <label>Goal deadline <small>(local time)</small><input name="deadline" type="datetime-local"></label>
+          <label>Review deadline <small>(local time)</small><input name="review" type="datetime-local"></label>
+        </div>
+        <button class="primary">Create commitment</button>
+      </form>
+    </section>
+    <section class="panel">
+      <h2>Commitments</h2>
+      <form id="lookup" hidden><label>Commitment ID<input name="id" required inputmode="numeric" pattern="[1-9][0-9]*" placeholder="Enter ID"></label><button>Look up</button></form>
+      <div id="entries"></div>
+    </section>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</html>
