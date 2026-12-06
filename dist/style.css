@@ -17,9 +17,10 @@ small,.muted{color:var(--muted)}#message,details{background:#e4ede5;border-radiu
 .onboarding-intro h1{font-size:clamp(2.25rem,5vw,4.25rem);line-height:1;letter-spacing:-.055em;margin:0}
 .onboarding-intro em{color:var(--green);font-style:normal}
 .onboarding-intro p{color:#d6e6da;line-height:1.5;margin:16px 0 26px}
-#wallet-connect{width:min(100%,640px);margin:0 auto;text-align:left;padding:20px;border-radius:14px;background:#fff;color:#172922;display:grid;gap:8px}
+#wallet-connect{width:min(100%,640px);margin:0 auto;text-align:left;padding:20px;border:1px solid #a9bcaa;border-radius:14px;background:#d8e6d8;color:#172922;display:grid;gap:8px}
 .wallet-input-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
-#wallet-address{min-height:52px;font-size:1rem}
+#wallet-address{min-height:52px;font-size:1rem;background:#edf3eb;border-color:#9caf9e}
+#wallet-address::placeholder{color:#52665a}
 #connect{background:var(--green);color:var(--dark);border-color:#a6cf6b}
 #wallet-connect small{font-size:.875rem;overflow-wrap:anywhere}
 main:has(#workspace:not([hidden])) .onboarding{padding:18px 24px}
