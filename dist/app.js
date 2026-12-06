@@ -1,5 +1,5 @@
 import {
-  BrowserProvider, JsonRpcProvider, Contract, ContractFactory, formatUnits, getAddress,
+  BrowserProvider, JsonRpcProvider, Contract, formatUnits, getAddress,
   parseUnits, randomBytes, solidityPackedKeccak256, toQuantity, ZeroAddress,
 } from './ethers.min.js';
 
@@ -7,13 +7,17 @@ const $ = id => document.getElementById(id);
 const rpc = 'https://sepolia-rollup.arbitrum.io/rpc';
 const chainId = '0x66eee';
 const explorer = 'https://sepolia.arbiscan.io';
+const address = '0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD';
+const token = '0x3d8C53E8E13B964adf3C19720373378e68F73A94';
+const deploymentBlock = 0x13fd7835;
 const testTokenArtifact = () => fetch('./token.json').then(response => response.json());
-const reader = new JsonRpcProvider(rpc, 421614, { staticNetwork: true });
+const reader = new JsonRpcProvider(rpc, 421614, { staticNetwork: true, batchMaxCount: 10 });
 const artifact = () => fetch('./contract.json').then(response => response.json());
 const tokenAbi = [
   'function approve(address,uint256) returns (bool)',
   'function allowance(address,address) view returns (uint256)',
   'function balanceOf(address) view returns (uint256)',
+  'function claimed(address) view returns (bool)',
 ];
 const saved = (key, fallback) => JSON.parse(localStorage.getItem(key) ?? JSON.stringify(fallback));
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
@@ -23,9 +27,10 @@ const statuses = ['Missing', 'Active', 'Achieved · stake returned', 'Failed · 
 let busy = false;
 let account;
 let selectedAccount;
-const deployedEscrow = '0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD';
-let address;
-let token;
+let view = 'choose';
+let focusedCommitment;
+const histories = new Map();
+
 function message(text = '') {
   $('message').hidden = !text;
   $('message').textContent = text;
@@ -99,7 +104,13 @@ async function transactionSigner() {
 }
 
 function updateAccount(next) {
-  account = next && getAddress(next);
+  const normalized = next && getAddress(next);
+  if (account !== normalized) {
+    focusedCommitment = undefined;
+    switchView('choose');
+  }
+  account = normalized;
+  $('workspace').hidden = !account;
   $('connect').textContent = account ? 'Use wallet' : 'Connect wallet';
   $('connected-wallet').hidden = !account;
   $('connected-wallet').textContent = account ? 'Connected wallet ' + account : '';
@@ -116,37 +127,19 @@ function showWalletChoices(accounts) {
   $('wallet-accounts').replaceChildren(...options);
 }
 
-async function escrow(runner = reader, target = address) {
-  if (!target) throw new Error('Load or deploy a BetOnMe contract in testnet setup.');
-  return new Contract(target, (await artifact()).abi, runner);
+async function escrow(runner = reader) {
+  return new Contract(address, (await artifact()).abi, runner);
 }
 
-async function attach(value) {
-  const target = getAddress(value.trim());
-  const { runtime, tokenSlots } = await artifact();
-  const candidateToken = await (await escrow(reader, target)).stakingToken();
-  const goldGoal = await testTokenArtifact();
-  if (await reader.getCode(candidateToken) !== goldGoal.runtime) {
-    throw new Error('This escrow must use the Gold Goal test token.');
+function switchView(next) {
+  view = next;
+  $('claim-panel').hidden = true;
+  for (const name of ['choose', 'create', 'review', 'dashboard']) {
+    $(name + '-view').hidden = name !== next;
   }
-  let expected = runtime;
-  for (const { start, length } of tokenSlots) {
-    const encodedToken = candidateToken.slice(2).toLowerCase().padStart(length * 2, '0');
-    expected = expected.slice(0, start * 2) + encodedToken + expected.slice((start + length) * 2);
+  for (const button of document.querySelectorAll('[data-view]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.view === next));
   }
-  if (await reader.getCode(target) !== '0x' + expected) {
-    throw new Error('This address does not match this version of BetOnMe on Arbitrum Sepolia.');
-  }
-  address = target;
-  token = candidateToken;
-  save('betonme:gold-goal-contract', address);
-  $('claim').hidden = false;
-  $('token-explorer').href = explorer + '/address/' + token;
-  $('token-explorer').hidden = false;
-  $('address').value = address;
-  $('explorer').href = explorer + '/address/' + address;
-  $('explorer').hidden = false;
-  await refresh();
 }
 
 function element(tag, text, parent) {
@@ -162,10 +155,9 @@ function action(parent, label, callback) {
   button.addEventListener('click', () => run(callback));
 }
 
-function render(items, time = 0) {
-  const list = $('entries');
+function render(list, items, time, emptyMessage) {
   list.replaceChildren();
-  if (!items.length) element('p', 'No commitments loaded.', list).className = 'muted';
+  if (!items.length) element('p', emptyMessage, list).className = 'muted';
   for (const item of items) {
     const card = element('article', '', list);
     card.className = 'entry';
@@ -179,9 +171,13 @@ function render(items, time = 0) {
       'Goal deadline ' + new Date(item.deadline * 1000).toLocaleString(),
       'Review deadline ' + new Date(item.review * 1000).toLocaleString(),
     ]) element('p', line, details);
-    if (item.tx) {
-      const link = element('a', 'View transaction on Arbiscan', details);
-      link.href = explorer + '/tx/' + item.tx;
+    for (const [label, hash] of [
+      ['Creation transaction on Arbiscan', item.creationTx],
+      ['Settlement transaction on Arbiscan', item.settlementTx],
+    ]) {
+      if (!hash) continue;
+      const link = element('a', label, details);
+      link.href = explorer + '/tx/' + hash;
       link.target = '_blank';
       link.rel = 'noopener';
     }
@@ -202,36 +198,74 @@ function render(items, time = 0) {
   }
 }
 
-async function refresh(includeId) {
-  if (!address) return render([]);
-  const contract = await escrow();
-  const known = saved(idsKey(), {});
-  const ids = Object.keys(known);
-  if (includeId && !ids.includes(includeId)) ids.unshift(includeId);
-  const balanceAccount = account;
-  const [block, results, balance] = await Promise.all([
-    reader.getBlock('latest'),
-    Promise.all(ids.map(id => contract.commitments(id))),
-    balanceAccount ? new Contract(token, tokenAbi, reader).balanceOf(balanceAccount) : null,
-  ]);
-  $('token-balance').hidden = balance == null || balanceAccount !== account;
-  if (!$('token-balance').hidden) $('token-balance').textContent = 'Wallet balance: ' + formatUnits(balance, 6) + ' GOLDGOAL';
-  const items = [];
-  for (const [index, commitment] of results.entries()) {
-    const id = ids[index];
-    if (!commitment.status) {
-      if (id === includeId) throw new Error('Commitment #' + id + ' does not exist.');
-      continue;
-    }
-    known[id] ??= {};
-    items.push({
-      id, ...known[id], status: Number(commitment.status), amount: formatUnits(commitment.amount, 6),
-      participant: commitment.participant, referee: commitment.referee, beneficiary: commitment.beneficiary,
-      digest: commitment.goalDigest, deadline: Number(commitment.goalDeadline), review: Number(commitment.reviewDeadline),
-    });
+async function readHistory(contract, wallet, through) {
+  let history = histories.get(wallet);
+  if (!history) {
+    history = { through: deploymentBlock - 1, created: new Map(), reviewed: new Map(), settled: new Map() };
+    histories.set(wallet, history);
   }
-  save(idsKey(), known);
-  render(items.reverse(), block.timestamp);
+  for (let from = history.through + 1; from <= through;) {
+    const to = Math.min(from + 49_999, through);
+    const [created, reviewed, settled] = await Promise.all([
+      contract.queryFilter(contract.filters.Created(null, wallet), from, to),
+      contract.queryFilter(contract.filters.Created(null, null, wallet), from, to),
+      contract.queryFilter(contract.filters.Settled(), from, to),
+    ]);
+    for (const [events, records] of [[created, history.created], [reviewed, history.reviewed]]) {
+      for (const event of events) records.set(event.args.id.toString(), event.transactionHash);
+    }
+    for (const event of settled) {
+      const id = event.args.id.toString();
+      if (history.created.has(id) || history.reviewed.has(id)) history.settled.set(id, event.transactionHash);
+    }
+    history.through = to;
+    from = to + 1;
+  }
+  return history;
+}
+
+async function refresh() {
+  const wallet = account;
+  if (!wallet) return;
+  const goldGoal = new Contract(token, tokenAbi, reader);
+  const [block, balance, contract, claimed] = await Promise.all([
+    reader.getBlock('latest'),
+    goldGoal.balanceOf(wallet),
+    escrow(),
+    view === 'create' ? goldGoal.claimed(wallet) : true,
+  ]);
+  if (account !== wallet) return;
+  $('token-balance').hidden = false;
+  $('claim-panel').hidden = view !== 'create' || claimed;
+  $('token-balance').textContent = 'Wallet balance: ' + formatUnits(balance, 6) + ' GOLDGOAL';
+  if (view !== 'review' && view !== 'dashboard') return;
+
+  const history = await readHistory(contract, wallet, block.number);
+  const ids = new Set(view === 'review' ? history.reviewed.keys() : [...history.created.keys(), ...history.reviewed.keys()]);
+  if (focusedCommitment && view === 'review') ids.add(focusedCommitment);
+  const known = saved(idsKey(), {});
+  const items = await Promise.all([...ids].reverse().map(async id => {
+    const item = await contract.commitments(id, { blockTag: block.number });
+    return {
+      id, title: known[id]?.title, status: Number(item.status), amount: formatUnits(item.amount, 6),
+      participant: item.participant, referee: item.referee, beneficiary: item.beneficiary,
+      digest: item.goalDigest, deadline: Number(item.goalDeadline), review: Number(item.reviewDeadline),
+      creationTx: history.created.get(id) ?? history.reviewed.get(id),
+      settlementTx: history.settled.get(id),
+    };
+  }));
+  if (account !== wallet) return;
+  if (view === 'review') {
+    const visible = items.filter(item => item.referee === wallet &&
+      (focusedCommitment ? item.id === focusedCommitment : item.status === 1));
+    const empty = focusedCommitment
+      ? 'No commitment with that ID is assigned to this wallet.'
+      : 'No active commitments assigned to this wallet.';
+    render($('review-entries'), visible, block.timestamp, empty);
+  } else if (view === 'dashboard') {
+    render($('created-entries'), items.filter(item => item.participant === wallet), block.timestamp, 'You have not created any commitments.');
+    render($('referee-entries'), items.filter(item => item.referee === wallet), block.timestamp, 'You have not been assigned as a referee.');
+  }
 }
 
 async function fundReferee(referee) {
@@ -261,11 +295,9 @@ async function settle(id, method, achieved) {
   const tx = await (method === 'refund' ? contract.refund(id, fees) : contract.resolve(id, achieved, fees));
   message('Waiting for settlement confirmation…');
   await tx.wait();
-  const known = saved(idsKey(), {});
-  known[id] = { ...known[id], tx: tx.hash };
-  save(idsKey(), known);
-  await refresh();
+  switchView('dashboard');
   message('Settlement confirmed.');
+  await refresh();
 }
 
 function submit(id, operation) {
@@ -292,8 +324,14 @@ submit('create', async fields => {
     throw new Error('Use a different wallet for the referee and an eligible beneficiary address.');
   }
 
+  const participant = await activeSigner.getAddress();
   const testToken = new Contract(token, tokenAbi, activeSigner);
-  if (await testToken.allowance(account, address) < amount) {
+  const balance = await testToken.balanceOf(participant);
+  if (balance < amount) {
+    throw new Error('Insufficient GOLDGOAL. This wallet has ' + formatUnits(balance, 6) +
+      ' GOLDGOAL. Claim tokens or enter a smaller stake.');
+  }
+  if (await testToken.allowance(participant, address) < amount) {
     message('Approve the GOLDGOAL stake in your wallet.');
     await (await testToken.approve(address, amount, await transactionFees())).wait();
   }
@@ -307,12 +345,24 @@ submit('create', async fields => {
   const known = saved(idsKey(), {});
   known[id] = { title, tx: tx.hash };
   save(idsKey(), known);
+  switchView('dashboard');
+  message('Commitment #' + id + ' confirmed. Share this ID with your referee.');
+  $('create').reset();
   await refresh();
-  message('Commitment #' + id + ' confirmed. Share the contract address and ID with your referee.');
 });
 
-submit('attach', () => attach($('address').value));
-submit('lookup', fields => refresh(fields.get('id')));
+submit('lookup', async fields => {
+  focusedCommitment = BigInt(fields.get('id')).toString();
+  await refresh();
+});
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => run(async () => {
+    focusedCommitment = undefined;
+    $('lookup').reset();
+    switchView(button.dataset.view);
+    await refresh();
+  }));
+}
 submit('wallet-connect', async fields => {
   const value = fields.get('wallet').trim();
   selectedAccount = value ? getAddress(value) : undefined;
@@ -321,65 +371,6 @@ submit('wallet-connect', async fields => {
   await refresh();
   message('Connected as ' + account);
 });
-async function deployContract(activeSigner, { abi, bytecode }, args, label) {
-  const from = await activeSigner.getAddress();
-  const factory = new ContractFactory(abi, bytecode);
-  const { data } = await factory.getDeployTransaction(...args);
-  const pendingKey = 'betonme:pending-deployment:' + label + ':' + from;
-  let hash = saved(pendingKey, '');
-  if (!hash) {
-    message('Checking the ' + label + ' deployment fee…');
-    const [gas, fees] = await Promise.all([
-      reader.estimateGas({ from, data }),
-      transactionFees(),
-    ]);
-    message('Confirm the ' + label + ' deployment in MetaMask.');
-    hash = await window.ethereum.request({
-      method: 'eth_sendTransaction',
-      params: [{
-        from, data, gas: toQuantity(gas * 130n / 100n),
-        maxFeePerGas: toQuantity(fees.maxFeePerGas),
-        maxPriorityFeePerGas: toQuantity(fees.maxPriorityFeePerGas),
-      }],
-    });
-    save(pendingKey, hash);
-  }
-  message('Waiting for ' + label + ' confirmation. Transaction ' + hash);
-  const receipt = await reader.waitForTransaction(hash, 1, 120000);
-  if (!receipt) throw new Error('Still waiting for ' + label + '. Use the same deploy button to resume.');
-  if (receipt.status !== 1 || !receipt.contractAddress) {
-    localStorage.removeItem(pendingKey);
-    throw new Error(label + ' deployment failed on chain. Transaction ' + hash);
-  }
-  return { address: receipt.contractAddress, pendingKey };
-}
-
-$('deploy').addEventListener('click', () => run(async () => {
-  const activeSigner = await transactionSigner();
-  const recoveredToken = new URLSearchParams(location.search).get('goldGoal');
-  let deployedToken = recoveredToken ? getAddress(recoveredToken) : saved('betonme:deployment-token', '');
-  const goldGoal = await testTokenArtifact();
-  const tokenMatches = deployedToken && await reader.getCode(deployedToken) === goldGoal.runtime;
-  if (recoveredToken && !tokenMatches) {
-    throw new Error('The supplied Gold Goal address does not match the project’s token contract.');
-  }
-  if (recoveredToken) {
-    save('betonme:deployment-token', deployedToken);
-    localStorage.removeItem('betonme:pending-deployment:Gold Goal:' + await activeSigner.getAddress());
-  }
-  if (!tokenMatches) {
-    const deployment = await deployContract(activeSigner, goldGoal, [], 'Gold Goal');
-    deployedToken = deployment.address;
-    save('betonme:deployment-token', deployedToken);
-    localStorage.removeItem(deployment.pendingKey);
-  }
-  const deployment = await deployContract(activeSigner, await artifact(), [deployedToken], 'BetOnMe');
-  $('address').value = deployment.address;
-  await attach(deployment.address);
-  localStorage.removeItem(deployment.pendingKey);
-  message('Gold Goal and BetOnMe are deployed. Claim tokens before creating a commitment.');
-}));
-
 $('claim').addEventListener('click', () => run(async () => {
   const activeSigner = await transactionSigner();
   const { abi } = await testTokenArtifact();
@@ -405,9 +396,6 @@ window.ethereum?.on?.('accountsChanged', accounts => {
 setInterval(() => {
   if (address && !busy) run(() => refresh(), false);
 }, 15000);
-run(async () => {
-  const selectedContract = saved('betonme:gold-goal-contract', deployedEscrow);
-  $('address').value = selectedContract;
-  await attach(selectedContract);
-  window.ethereum?.request({ method: 'eth_accounts' }).then(accounts => showWalletChoices(accounts.map(getAddress))).catch(() => {});
-});
+window.ethereum?.request({ method: 'eth_accounts' })
+  .then(accounts => showWalletChoices(accounts.map(getAddress)))
+  .catch(() => {});

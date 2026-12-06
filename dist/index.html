@@ -23,20 +23,28 @@
       <small id="connected-wallet" aria-live="polite" hidden></small>
     </form>
   </div>
-  <details id="setup" open>
-    <summary>Testnet contract setup</summary>
-    <p><a href="https://faucets.chain.link/arbitrum-sepolia" target="_blank" rel="noopener">Get Arbitrum Sepolia test ETH</a> for transaction fees.</p>
-    <form id="attach"><label>BetOnMe contract address<input id="address" placeholder="0x…" required></label><button>Load contract</button></form>
-    <button id="deploy" type="button">Deploy Gold Goal &amp; BetOnMe</button>
-    <p id="token-balance" hidden></p>
-    <button id="claim" type="button" hidden>Claim 1,000 GOLDGOAL</button>
-    <a id="token-explorer" target="_blank" rel="noopener" hidden>View Gold Goal on Arbiscan</a>
-    <a id="explorer" target="_blank" rel="noopener" hidden>View contract on Arbiscan</a>
-  </details>
   <p id="message" role="status" aria-live="polite" hidden></p>
-  <div class="grid">
-    <section class="panel">
+  <div id="workspace" hidden>
+    <div class="workspace-bar">
+      <nav aria-label="Wallet actions">
+        <button type="button" data-view="create">Make a new commitment</button>
+        <button type="button" data-view="review">I'm a referee</button>
+        <button type="button" data-view="dashboard">Dashboard</button>
+      </nav>
+      <div class="wallet-tools">
+        <span id="token-balance" hidden></span>
+      </div>
+    </div>
+    <section id="choose-view" class="panel">
+      <h2>What would you like to do?</h2>
+      <p>Set a goal, review a commitment assigned to you, or see your history.</p>
+    </section>
+    <section id="create-view" class="panel flow" hidden>
       <h2>New commitment</h2>
+      <div id="claim-panel" hidden>
+        <p>Get test GOLDGOAL to fund your commitment. Claiming uses a small amount of Arbitrum Sepolia test ETH.</p>
+        <button id="claim" type="button">Claim 1,000 GOLDGOAL</button>
+      </div>
       <form id="create">
         <label>What will you commit to?<input name="goal" required maxlength="160" placeholder="Go to the gym 20 times"></label>
         <label>Stake in GOLDGOAL<input name="amount" required type="number" min="0.000001" step="0.000001" value="1"></label>
@@ -49,12 +57,30 @@
         <button class="primary">Create commitment</button>
       </form>
     </section>
-    <section class="panel">
-      <h2>Commitments</h2>
+    <section id="review-view" class="panel flow" hidden>
+      <h2>Review a commitment</h2>
+      <p>Review commitments assigned to this wallet. Submitting a verdict uses test ETH for gas.</p>
       <form id="lookup"><label>Commitment ID<input name="id" required inputmode="numeric" pattern="[1-9][0-9]*" placeholder="Enter ID"></label><button>Look up</button></form>
-      <div id="entries"></div>
+      <div id="review-entries"></div>
+    </section>
+    <section id="dashboard-view" hidden>
+      <div class="grid">
+        <section class="panel">
+          <h2>My commitments</h2>
+          <div id="created-entries"></div>
+        </section>
+        <section class="panel">
+          <h2>My referee history</h2>
+          <div id="referee-entries"></div>
+        </section>
+      </div>
     </section>
   </div>
+  <footer class="muted">
+    <a href="https://sepolia.arbiscan.io/address/0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD" target="_blank" rel="noopener">BetOnMe contract</a>
+    <a href="https://sepolia.arbiscan.io/address/0x3d8C53E8E13B964adf3C19720373378e68F73A94" target="_blank" rel="noopener">Gold Goal token</a>
+    <a href="https://ethfaucet.com/networks/arbitrum/arbitrum-sepolia" target="_blank" rel="noopener">Get test ETH</a>
+  </footer>
 </main>
-<script type="module" src="app.js?v=wallet-selection-2"></script>
+<script type="module" src="app.js?v=roles-dashboard-2"></script>
 </html>
