@@ -3,26 +3,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BetOnMe · Goal commitments</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=onboarding-1">
 <header>
   <a class="brand" href="./"><span class="mark">✓</span> BetOnMe</a>
   <span class="network">Arbitrum Sepolia</span>
 </header>
 <main>
-  <section class="hero">
-    <div><h1>Put your money<br>where your <em>goals are.</em></h1>
-    <p>Hit your goal, keep your stake. Miss it, the escrow sends it to your chosen beneficiary.</p></div>
-    <div class="hero-art" aria-hidden="true"><span>✓</span></div>
-  </section>
-  <div class="toolbar">
-    <p class="muted">Use GOLDGOAL for stakes and test ETH for gas.</p>
+  <section class="onboarding" aria-labelledby="onboarding-title">
+    <div class="onboarding-intro">
+      <h1 id="onboarding-title">Put your money where<br>your <em>goals are.</em></h1>
+      <p>Connect a wallet to make a commitment, review a goal, or see your history.</p>
+    </div>
     <form id="wallet-connect">
-      <label>Wallet address <input id="wallet-address" name="wallet" list="wallet-accounts" placeholder="Choose or paste 0x…" spellcheck="false" autocomplete="off"></label>
-      <datalist id="wallet-accounts"></datalist>
-      <button id="connect">Connect wallet</button>
+      <label for="wallet-address">Wallet address</label>
+      <div class="wallet-input-row">
+        <input id="wallet-address" name="wallet" list="wallet-accounts" placeholder="Choose or paste a 0x address" spellcheck="false" autocomplete="off" aria-describedby="wallet-help">
+        <datalist id="wallet-accounts"></datalist>
+        <button id="connect">Connect wallet</button>
+      </div>
+      <small id="wallet-help">MetaMask will ask you to authorize the account you choose.</small>
       <small id="connected-wallet" aria-live="polite" hidden></small>
     </form>
-  </div>
+  </section>
   <p id="message" role="status" aria-live="polite" hidden></p>
   <div id="workspace" hidden>
     <div class="workspace-bar">
@@ -78,11 +80,23 @@
       </div>
     </section>
   </div>
-  <footer class="muted">
-    <a id="contract-link" href="https://sepolia.arbiscan.io/address/0xE19f6"c5a0024B167E00A7e426b7af2eEDAc08cDD" target="_blank" rel="noopener">BetOnMe contract</a>
-    <a href="https://sepolia.arbiscan.io/address/0x3d8C53E8E13B964adf3C19720373378e68F73A94" target="_blank" rel="noopener">Gold Goal token</a>
-    <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noopener">Get Sepolia test ETH from Google Cloud</a>
-    <a href="https://bridge.arbitrum.io/?destinationChain=arbitrum-sepolia&amp;sourceChain=sepolia" target="_blank" rel="noopener">Bridge to Arbitrum Sepolia</a>
+  <footer class="onboarding-help">
+    <section aria-labelledby="gas-title">
+      <h2 id="gas-title">Get test ETH</h2>
+      <p>Test ETH pays network fees. GOLDGOAL is the token you stake.</p>
+      <ol>
+        <li>Open the <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noopener">Google Cloud Web3 faucet</a>, paste your public wallet address, and claim Ethereum Sepolia ETH.</li>
+        <li>Open the <a href="https://bridge.arbitrum.io/?destinationChain=arbitrum-sepolia&amp;sourceChain=sepolia" target="_blank" rel="noopener">Arbitrum bridge</a> and transfer some test ETH from <strong>Ethereum Sepolia</strong> to <strong>Arbitrum Sepolia</strong>.</li>
+        <li>When the bridge confirms arrival, switch MetaMask to <strong>Arbitrum Sepolia</strong> and check your ETH balance.</li>
+      </ol>
+    </section>
+    <section aria-labelledby="references-title">
+      <h2 id="references-title">On-chain references</h2>
+      <ul>
+        <li><a id="contract-link" href="https://sepolia.arbiscan.io/address/0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD" target="_blank" rel="noopener">BetOnMe contract</a></li>
+        <li><a href="https://sepolia.arbiscan.io/address/0x3d8C53E8E13B964adf3C19720373378e68F73A94" target="_blank" rel="noopener">Gold Goal token</a></li>
+      </ul>
+    </section>
   </footer>
 </main>
 <script type="module" src="app.js?v=sponsored-flow-2"></script>
