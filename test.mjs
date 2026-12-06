@@ -64,3 +64,58 @@ test('escrow pays each outcome once and enforces referee and deadline boundaries
   assert.equal(await token.balanceOf(participant.address), claimed - stake);
   assert.equal((await escrow.commitments(3)).status, 4n);
 });
+
+test('prepaid settlements use an unfunded referee signature and reimburse the relay once', async t => {
+  const { Wallet } = await import('ethers');
+  const machine = ganache.provider({ logging: { quiet: true } });
+  t.after(() => machine.disconnect());
+  const provider = new BrowserProvider(machine, undefined, { cacheTimeout: -1 });
+  const [participant, relay, beneficiary] = await Promise.all([0, 1, 2].map(index => provider.getSigner(index)));
+  const referee = Wallet.createRandom();
+  const tokenArtifact = JSON.parse(readFileSync('dist/token.json'));
+  const token = await new ContractFactory(tokenArtifact.abi, tokenArtifact.bytecode, participant).deploy();
+  await (await token.claim()).wait();
+
+  const sponsored = JSON.parse(readFileSync('dist/sponsored-contract.json'));
+  const contract = await new ContractFactory(sponsored.abi, sponsored.bytecode, participant).deploy(await token.getAddress());
+  const address = await contract.getAddress();
+  const budget = parseUnits('0.001', 18);
+  const stake = parseUnits('1', 6);
+  await (await token.approve(address, 3n * stake)).wait();
+  const { timestamp } = await provider.getBlock('latest');
+  const goal = timestamp + 300;
+  const review = goal + 300;
+  const create = value => contract.create(stake, goal, review, referee.address, beneficiary.address, id('Goal'), {value});
+  await assert.rejects(create(0n));
+  for (let index = 0; index < 3; index++) await (await create(budget)).wait();
+  assert.equal(await provider.getBalance(referee.address), 0n);
+  assert.equal(await provider.getBalance(address), budget * 3n);
+
+  const {chainId} = await provider.getNetwork();
+  const domain = {name: 'BetOnMe', version: '2', chainId, verifyingContract: address};
+  const types = {Verdict: [{name: 'commitmentId', type: 'uint256'}, {name: 'achieved', type: 'bool'}]};
+  const success = await referee.signTypedData(domain, types, {commitmentId: 1, achieved: true});
+  const failure = await referee.signTypedData(domain, types, {commitmentId: 2, achieved: false});
+  const advance = async seconds => {
+    await machine.request({method: 'evm_increaseTime', params: [seconds]});
+    await machine.request({method: 'evm_mine', params: []});
+  };
+  const relayContract = contract.connect(relay);
+  await assert.rejects(relayContract.resolve.staticCall(1, true, success));
+  await advance(301);
+  await assert.rejects(relayContract.resolve.staticCall(2, true, success));
+  await assert.rejects(relayContract.resolve.staticCall(1, false, success));
+  const relayBefore = await provider.getBalance(relay.address);
+  const settled = await (await relayContract.resolve(1, true, success)).wait();
+  assert.equal(await provider.getBalance(relay.address), relayBefore + budget - settled.fee);
+  await assert.rejects(relayContract.resolve.staticCall(1, true, success));
+  await (await relayContract.resolve(2, false, failure)).wait();
+  assert.equal(await token.balanceOf(beneficiary.address), stake);
+
+  await advance(301);
+  await (await relayContract.refund(3)).wait();
+  assert.equal(await provider.getBalance(address), 0n);
+  assert.equal(await provider.getBalance(referee.address), 0n);
+  assert.equal(await token.balanceOf(participant.address), parseUnits('999', 6));
+  assert.equal(await contract.settlementBudget(3), 0n);
+});

@@ -7,12 +7,43 @@ const $ = id => document.getElementById(id);
 const rpc = 'https://sepolia-rollup.arbitrum.io/rpc';
 const chainId = '0x66eee';
 const explorer = 'https://sepolia.arbiscan.io';
-const address = '0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD';
+let address = '0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD';
 const token = '0x3d8C53E8E13B964adf3C19720373378e68F73A94';
-const deploymentBlock = 0x13fd7835;
+let deploymentBlock = 0x13fd7835;
 const testTokenArtifact = () => fetch('./token.json').then(response => response.json());
 const reader = new JsonRpcProvider(rpc, 421614, { staticNetwork: true, batchMaxCount: 10 });
-const artifact = () => fetch('./contract.json').then(response => response.json());
+const artifact = () => fetch(sponsored ? './sponsored-contract.json' : './contract.json').then(response => response.json());
+let sponsored = false;
+let settlementFee;
+
+async function relayRequest(path, body) {
+  const options = body && {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+  };
+  const response = await fetch('/api/' + path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? 'The relay could not process this request.');
+  return result;
+}
+
+async function configureSponsorship() {
+  if (location.origin !== 'http://127.0.0.1:8790') return;
+  const config = await relayRequest('sponsorship');
+  const status = $('sponsorship-status');
+  status.hidden = false;
+  if (config.enabled) {
+    address = getAddress(config.address);
+    deploymentBlock = config.block;
+    sponsored = true;
+    $('contract-link').href = explorer + '/address/' + address;
+    status.textContent = 'Sponsored settlements enabled';
+    $('review-instructions').textContent = 'Sign the verdict with your referee wallet. BetOnMe pays for submission.';
+  } else {
+    status.textContent = 'Sponsored contract awaiting deployment';
+  }
+}
+
+const startup = configureSponsorship();
 const tokenAbi = [
   'function approve(address,uint256) returns (bool)',
   'function allowance(address,address) view returns (uint256)',
@@ -42,6 +73,7 @@ async function run(operation, report = true) {
   for (const button of document.querySelectorAll('button')) button.disabled = true;
   if (report) message();
   try {
+    await startup;
     await operation();
   } catch (error) {
     if (report) {
@@ -134,6 +166,7 @@ async function escrow(runner = reader) {
 function switchView(next) {
   view = next;
   $('claim-panel').hidden = true;
+  $('settlement-cost').hidden = true;
   for (const name of ['choose', 'create', 'review', 'dashboard']) {
     $(name + '-view').hidden = name !== next;
   }
@@ -192,7 +225,7 @@ function render(list, items, time, emptyMessage) {
     } else {
       element('small', time < item.deadline ? 'Review opens after the goal deadline.' : 'Waiting for the referee.', actions);
     }
-    if (account === item.participant && time < item.review) {
+    if (!sponsored && account === item.participant && time < item.review) {
       action(actions, 'Send referee 0.001 test ETH', () => fundReferee(item.referee));
     }
   }
@@ -237,6 +270,12 @@ async function refresh() {
   if (account !== wallet) return;
   $('token-balance').hidden = false;
   $('claim-panel').hidden = view !== 'create' || claimed;
+  if (sponsored && view === 'create' && $('settlement-cost').hidden) {
+    settlementFee = BigInt((await relayRequest('quote')).settlementFee);
+    $('settlement-cost').textContent = 'Prepaid settlement fee: ' + formatUnits(settlementFee, 18) +
+      ' test ETH. Your wallet shows the separate gas for approval and creation.';
+    $('settlement-cost').hidden = false;
+  }
   $('token-balance').textContent = 'Wallet balance: ' + formatUnits(balance, 6) + ' GOLDGOAL';
   if (view !== 'review' && view !== 'dashboard') return;
 
@@ -290,11 +329,33 @@ async function fundReferee(referee) {
 }
 
 async function settle(id, method, achieved) {
-  const contract = await escrow(await transactionSigner());
-  const fees = await transactionFees();
-  const tx = await (method === 'refund' ? contract.refund(id, fees) : contract.resolve(id, achieved, fees));
-  message('Waiting for settlement confirmation…');
-  await tx.wait();
+  if (sponsored) {
+    let submission;
+    if (method === 'refund') {
+      submission = await relayRequest('refund', {id});
+    } else {
+      const activeSigner = await signer();
+      const contract = await escrow();
+      const commitment = await contract.commitments(id);
+      if (commitment.referee !== await activeSigner.getAddress()) throw new Error('Connect the designated referee wallet.');
+      message('Sign the verdict in MetaMask. This signature does not use gas.');
+      const signature = await activeSigner.signTypedData(
+        {name: 'BetOnMe', version: '2', chainId: 421614, verifyingContract: address},
+        {Verdict: [{name: 'commitmentId', type: 'uint256'}, {name: 'achieved', type: 'bool'}]},
+        {commitmentId: id, achieved},
+      );
+      submission = await relayRequest('verdict', {id, achieved, signature});
+    }
+    message('Waiting for sponsored settlement. Transaction ' + submission.hash);
+    const receipt = await reader.waitForTransaction(submission.hash, 1, 120000);
+    if (receipt?.status !== 1) throw new Error('Settlement did not confirm. Check transaction ' + submission.hash);
+  } else {
+    const contract = await escrow(await transactionSigner());
+    const fees = await transactionFees();
+    const tx = await (method === 'refund' ? contract.refund(id, fees) : contract.resolve(id, achieved, fees));
+    message('Waiting for settlement confirmation…');
+    await tx.wait();
+  }
   switchView('dashboard');
   message('Settlement confirmed.');
   await refresh();
@@ -338,7 +399,10 @@ submit('create', async fields => {
   const salt = randomBytes(32);
   const digest = solidityPackedKeccak256(['bytes32', 'string'], [salt, title]);
   message('Confirm the commitment transaction in your wallet.');
-  const tx = await contract.create(amount, deadline, review, referee, beneficiary, digest, await transactionFees());
+  const fees = await transactionFees();
+  if (sponsored && settlementFee === undefined) throw new Error('The settlement fee is unavailable. Reopen the create view.');
+  const tx = await contract.create(amount, deadline, review, referee, beneficiary, digest,
+    sponsored ? {...fees, value: settlementFee} : fees);
   const receipt = await tx.wait();
   const created = receipt.logs.find(log => log.fragment?.name === 'Created' && getAddress(log.address) === address);
   const id = created.args.id.toString();

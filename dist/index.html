@@ -33,6 +33,7 @@
       </nav>
       <div class="wallet-tools">
         <span id="token-balance" hidden></span>
+        <span id="sponsorship-status" hidden></span>
       </div>
     </div>
     <section id="choose-view" class="panel">
@@ -54,12 +55,13 @@
           <label>Goal deadline <small>(local time)</small><input name="deadline" required type="datetime-local"></label>
           <label>Review deadline <small>(local time)</small><input name="review" required type="datetime-local"></label>
         </div>
+        <p id="settlement-cost" hidden></p>
         <button class="primary">Create commitment</button>
       </form>
     </section>
     <section id="review-view" class="panel flow" hidden>
       <h2>Review a commitment</h2>
-      <p>Review commitments assigned to this wallet. Submitting a verdict uses test ETH for gas.</p>
+      <p id="review-instructions">Review commitments assigned to this wallet. Submitting a verdict uses test ETH for gas.</p>
       <form id="lookup"><label>Commitment ID<input name="id" required inputmode="numeric" pattern="[1-9][0-9]*" placeholder="Enter ID"></label><button>Look up</button></form>
       <div id="review-entries"></div>
     </section>
@@ -77,10 +79,11 @@
     </section>
   </div>
   <footer class="muted">
-    <a href="https://sepolia.arbiscan.io/address/0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD" target="_blank" rel="noopener">BetOnMe contract</a>
+    <a id="contract-link" href="https://sepolia.arbiscan.io/address/0xE19f6"c5a0024B167E00A7e426b7af2eEDAc08cDD" target="_blank" rel="noopener">BetOnMe contract</a>
     <a href="https://sepolia.arbiscan.io/address/0x3d8C53E8E13B964adf3C19720373378e68F73A94" target="_blank" rel="noopener">Gold Goal token</a>
-    <a href="https://ethfaucet.com/networks/arbitrum/arbitrum-sepolia" target="_blank" rel="noopener">Get test ETH</a>
+    <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noopener">Get Sepolia test ETH from Google Cloud</a>
+    <a href="https://bridge.arbitrum.io/?destinationChain=arbitrum-sepolia&amp;sourceChain=sepolia" target="_blank" rel="noopener">Bridge to Arbitrum Sepolia</a>
   </footer>
 </main>
-<script type="module" src="app.js?v=roles-dashboard-2"></script>
+<script type="module" src="app.js?v=sponsored-flow-2"></script>
 </html>
