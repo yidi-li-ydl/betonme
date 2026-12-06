@@ -4,7 +4,7 @@ pragma solidity ^0.8.30;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
-/// @notice Escrow for commitments denominated in an immutable, standard USDC token.
+/// @notice Escrow for commitments denominated in an immutable, standard ERC-20 token.
 contract BetOnMe {
     using SafeERC20 for IERC20;
 
@@ -21,7 +21,7 @@ contract BetOnMe {
         Status status;
     }
 
-    IERC20 public immutable usdc;
+    IERC20 public immutable stakingToken;
     uint256 public commitmentCount;
     mapping(uint256 => Commitment) public commitments;
 
@@ -36,7 +36,7 @@ contract BetOnMe {
 
     constructor(IERC20 token) {
         if (address(token).code.length == 0) revert InvalidCommitment();
-        usdc = token;
+        stakingToken = token;
     }
 
     function create(
@@ -57,7 +57,7 @@ contract BetOnMe {
         commitments[id] = Commitment(
             msg.sender, referee, beneficiary, amount, goalDeadline, reviewDeadline, goalDigest, Status.Active
         );
-        usdc.safeTransferFrom(msg.sender, address(this), amount);
+        stakingToken.safeTransferFrom(msg.sender, address(this), amount);
         emit Created(id, msg.sender, referee);
     }
 
@@ -85,7 +85,7 @@ contract BetOnMe {
 
     function _settle(uint256 id, Commitment storage commitment, Status status, address recipient) private {
         commitment.status = status;
-        usdc.safeTransfer(recipient, commitment.amount);
+        stakingToken.safeTransfer(recipient, commitment.amount);
         emit Settled(id, status, recipient, commitment.amount);
     }
 }

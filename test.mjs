@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ganache from 'ganache';
-import solc from 'solc';
 import { BrowserProvider, ContractFactory, ZeroHash, id, parseUnits } from 'ethers';
 
 test('escrow pays each outcome once and enforces referee and deadline boundaries', async t => {
@@ -12,14 +11,12 @@ test('escrow pays each outcome once and enforces referee and deadline boundaries
   const [participant, referee, beneficiary, thirdParty] = await Promise.all(
     [0, 1, 2, 3].map(index => provider.getSigner(index))
   );
-  const source = 'import "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract TestUSDC is ERC20 { constructor() ERC20("Test USDC", "USDC") { _mint(msg.sender, 300e6); } function decimals() public pure override returns (uint8) { return 6; } }';
-  const compiled = JSON.parse(solc.compile(JSON.stringify({
-    language: 'Solidity',
-    sources: { 'Test.sol': { content: source } },
-    settings: { evmVersion: 'paris', outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } } },
-  }), { import: path => ({ contents: readFileSync('node_modules/' + path, 'utf8') }) }));
-  const artifact = compiled.contracts['Test.sol'].TestUSDC;
-  const token = await new ContractFactory(artifact.abi, '0x' + artifact.evm.bytecode.object, participant).deploy();
+  const goldGoal = JSON.parse(readFileSync('dist/token.json'));
+  const token = await new ContractFactory(goldGoal.abi, goldGoal.bytecode, participant).deploy();
+  assert.equal(await provider.getCode(await token.getAddress()), goldGoal.runtime);
+  assert.equal(await token.name(), 'Gold Goal');
+  await (await token.claim()).wait();
+  await assert.rejects(token.claim.staticCall());
   const { abi, bytecode, runtime, tokenSlots } = JSON.parse(readFileSync('dist/contract.json'));
   const escrow = await new ContractFactory(abi, bytecode, participant).deploy(await token.getAddress());
   const address = await escrow.getAddress();
@@ -32,6 +29,8 @@ test('escrow pays each outcome once and enforces referee and deadline boundaries
   assert.equal(await provider.getCode(address), '0x' + expected);
 
   const stake = parseUnits('100', 6);
+  const claimed = parseUnits('1000', 6);
+  assert.equal(await token.balanceOf(participant.address), claimed);
   await (await token.approve(address, stake * 3n)).wait();
   const { timestamp } = await provider.getBlock('latest');
   const goal = timestamp + 600;
@@ -54,7 +53,7 @@ test('escrow pays each outcome once and enforces referee and deadline boundaries
   await (await escrow.connect(referee).resolve(1, true)).wait();
   await (await escrow.connect(referee).resolve(2, false)).wait();
   await assert.rejects(escrow.connect(referee).resolve.staticCall(2, false));
-  assert.equal(await token.balanceOf(participant.address), stake);
+  assert.equal(await token.balanceOf(participant.address), claimed - stake * 2n);
   assert.equal(await token.balanceOf(beneficiary.address), stake);
 
   await advance(600);
@@ -62,6 +61,6 @@ test('escrow pays each outcome once and enforces referee and deadline boundaries
   await (await escrow.connect(thirdParty).refund(3)).wait();
   await assert.rejects(escrow.refund.staticCall(3));
   assert.equal(await token.balanceOf(address), 0n);
-  assert.equal(await token.balanceOf(participant.address), stake * 2n);
+  assert.equal(await token.balanceOf(participant.address), claimed - stake);
   assert.equal((await escrow.commitments(3)).status, 4n);
 });

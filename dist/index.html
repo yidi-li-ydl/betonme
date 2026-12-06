@@ -22,7 +22,9 @@
   <details id="setup" hidden>
     <summary>Testnet contract setup</summary>
     <form id="attach"><label>BetOnMe contract address<input id="address" placeholder="0x…" required></label><button>Load contract</button></form>
-    <button id="deploy" type="button">Deploy new contract</button>
+    <button id="deploy" type="button">Deploy Gold Goal &amp; BetOnMe</button>
+    <button id="claim" type="button" hidden>Claim 1,000 GOLDGOAL</button>
+    <a id="token-explorer" target="_blank" rel="noopener" hidden>View Gold Goal on Arbiscan</a>
     <a id="explorer" target="_blank" rel="noopener" hidden>View contract on Arbiscan</a>
   </details>
   <p id="message" role="status" aria-live="polite" hidden></p>
@@ -31,7 +33,7 @@
       <h2>New commitment</h2>
       <form id="create">
         <label>What will you commit to?<input name="goal" required maxlength="160" placeholder="Go to the gym 20 times"></label>
-        <label>Stake in test USDC<input name="amount" required type="number" min="0.000001" step="0.000001" value="100"></label>
+        <label>Stake in GOLDGOAL<input name="amount" required type="number" min="0.000001" step="0.000001" value="100"></label>
         <div id="chain-fields" hidden>
           <label>Referee wallet<input name="referee" placeholder="0x…"></label>
           <label>Beneficiary wallet<input name="beneficiary" placeholder="0x…"></label>

@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 const rpc = 'https://sepolia-rollup.arbitrum.io/rpc';
 const chainId = '0x66eee';
 const explorer = 'https://sepolia.arbiscan.io';
-const token = '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d';
+const testTokenArtifact = () => fetch('./token.json').then(response => response.json());
 const reader = new JsonRpcProvider(rpc, 421614, { staticNetwork: true });
 const artifact = () => fetch('./contract.json').then(response => response.json());
 const tokenAbi = ['function approve(address,uint256) returns (bool)', 'function allowance(address,address) view returns (uint256)'];
@@ -19,7 +19,8 @@ const statuses = ['Missing', 'Active', 'Achieved · stake returned', 'Failed · 
 let demo = true;
 let busy = false;
 let account;
-let address = saved('betonme:contract', '');
+let address = saved('betonme:gold-goal-contract', '');
+let token;
 let entries = saved('betonme:practice', [
   { title: 'Finish my study plan', amount: '100', status: 1 },
   { title: 'Go to the gym 20 times', amount: '100', status: 1 },
@@ -80,16 +81,25 @@ async function escrow(runner = reader, target = address) {
 async function attach(value) {
   const target = getAddress(value.trim());
   const { runtime, tokenSlots } = await artifact();
+  const candidateToken = await (await escrow(reader, target)).stakingToken();
+  const goldGoal = await testTokenArtifact();
+  if (await reader.getCode(candidateToken) !== goldGoal.runtime) {
+    throw new Error('This escrow must use the Gold Goal test token.');
+  }
   let expected = runtime;
   for (const { start, length } of tokenSlots) {
-    const encodedToken = token.slice(2).toLowerCase().padStart(length * 2, '0');
+    const encodedToken = candidateToken.slice(2).toLowerCase().padStart(length * 2, '0');
     expected = expected.slice(0, start * 2) + encodedToken + expected.slice((start + length) * 2);
   }
   if (await reader.getCode(target) !== '0x' + expected) {
     throw new Error('This address does not match this version of BetOnMe on Arbitrum Sepolia.');
   }
   address = target;
-  save('betonme:contract', address);
+  token = candidateToken;
+  save('betonme:gold-goal-contract', address);
+  $('claim').hidden = false;
+  $('token-explorer').href = explorer + '/address/' + token;
+  $('token-explorer').hidden = false;
   $('address').value = address;
   $('explorer').href = explorer + '/address/' + address;
   $('explorer').hidden = false;
@@ -117,7 +127,7 @@ function render(items, time = 0) {
     const card = element('article', '', list);
     card.className = 'entry';
     element('h3', item.title ?? 'Commitment #' + item.id, card);
-    element('p', item.amount + ' USDC · ' + statuses[item.status], card);
+    element('p', item.amount + ' GOLDGOAL · ' + statuses[item.status], card);
     if (!demo) {
       const details = element('details', '', card);
       element('summary', 'On-chain details', details);
@@ -204,7 +214,7 @@ function setMode(practice) {
   $('live').setAttribute('aria-pressed', !demo);
   $('mode-note').textContent = demo
     ? 'Practice mode simulates outcomes without a wallet or transactions.'
-    : 'Testnet transactions use test USDC and Sepolia ETH for gas. Personal goal text stays in this browser.';
+    : 'Testnet transactions use Gold Goal and Sepolia ETH for gas. Personal goal text stays in this browser.';
   $('create').querySelectorAll('#chain-fields input').forEach(input => { input.required = !demo; });
   return !demo && address ? attach(address) : refresh();
 }
@@ -240,10 +250,10 @@ submit('create', async fields => {
     throw new Error('Use a different wallet for the referee and an eligible beneficiary address.');
   }
 
-  const usdc = new Contract(token, tokenAbi, activeSigner);
-  if (await usdc.allowance(account, address) < amount) {
-    message('Approve the USDC stake in your wallet.');
-    await (await usdc.approve(address, amount)).wait();
+  const testToken = new Contract(token, tokenAbi, activeSigner);
+  if (await testToken.allowance(account, address) < amount) {
+    message('Approve the GOLDGOAL stake in your wallet.');
+    await (await testToken.approve(address, amount)).wait();
   }
   const salt = randomBytes(32);
   const digest = solidityPackedKeccak256(['bytes32', 'string'], [salt, title]);
@@ -266,15 +276,38 @@ $('live').addEventListener('click', () => run(() => setMode(false)));
 $('connect').addEventListener('click', () => run(async () => { await signer(); await refresh(); }));
 $('deploy').addEventListener('click', () => run(async () => {
   const activeSigner = await signer();
+  let deployedToken = saved('betonme:deployment-token', '');
+  const goldGoal = await testTokenArtifact();
+  if (!deployedToken || await reader.getCode(deployedToken) !== goldGoal.runtime) {
+    message('Confirm the Gold Goal token deployment in your wallet.');
+    const tokenContract = await new ContractFactory(goldGoal.abi, goldGoal.bytecode, activeSigner).deploy();
+    await tokenContract.waitForDeployment();
+    deployedToken = await tokenContract.getAddress();
+    save('betonme:deployment-token', deployedToken);
+  }
   const { abi, bytecode } = await artifact();
-  message('Confirm the contract deployment in your wallet.');
-  const contract = await new ContractFactory(abi, bytecode, activeSigner).deploy(token);
+  message('Confirm the BetOnMe escrow deployment in your wallet.');
+  const contract = await new ContractFactory(abi, bytecode, activeSigner).deploy(deployedToken);
   const deployedAddress = await contract.getAddress();
   $('address').value = deployedAddress;
-  message('Waiting for deployment confirmation…');
+  message('Waiting for escrow deployment confirmation…');
   await contract.waitForDeployment();
   await attach(deployedAddress);
-  message('Contract deployed. Open the Arbiscan link to see the deployment.');
+  message('Gold Goal and BetOnMe are deployed. Claim tokens before creating a commitment.');
+}));
+
+$('claim').addEventListener('click', () => run(async () => {
+  const activeSigner = await signer();
+  const { abi } = await testTokenArtifact();
+  const goldGoal = new Contract(token, abi, activeSigner);
+  if (await goldGoal.claimed(await activeSigner.getAddress())) {
+    message('This wallet has already claimed its Gold Goal allocation.');
+    return;
+  }
+  message('Confirm the Gold Goal claim in your wallet.');
+  const transaction = await goldGoal.claim();
+  await transaction.wait();
+  message('Claim confirmed. Your wallet received 1,000 GOLDGOAL.');
 }));
 
 window.ethereum?.on?.('accountsChanged', accounts => {

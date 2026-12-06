@@ -2,9 +2,10 @@ import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import solc from 'solc';
 
 const source = 'contracts/BetOnMe.sol';
+const tokenSource = 'contracts/GoldGoal.sol';
 const input = {
   language: 'Solidity',
-  sources: { [source]: { content: readFileSync(source, 'utf8') } },
+  sources: Object.fromEntries([source, tokenSource].map(path => [path, { content: readFileSync(path, 'utf8') }])),
   settings: {
     evmVersion: 'paris',
     optimizer: { enabled: true, runs: 200 },
@@ -26,3 +27,10 @@ writeFileSync('dist/contract.json', JSON.stringify({
 }));
 copyFileSync('node_modules/ethers/dist/ethers.min.js', 'dist/ethers.min.js');
 copyFileSync('node_modules/ethers/LICENSE.md', 'dist/ethers-LICENSE.md');
+
+const testToken = output.contracts[tokenSource].GoldGoal;
+writeFileSync('dist/token.json', JSON.stringify({
+  abi: testToken.abi,
+  bytecode: '0x' + testToken.evm.bytecode.object,
+  runtime: '0x' + testToken.evm.deployedBytecode.object,
+}));
