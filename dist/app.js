@@ -1,6 +1,6 @@
 import {
   BrowserProvider, JsonRpcProvider, Contract, ContractFactory, formatUnits, getAddress,
-  parseUnits, randomBytes, solidityPackedKeccak256, ZeroAddress,
+  parseUnits, randomBytes, solidityPackedKeccak256, toQuantity, ZeroAddress,
 } from './ethers.min.js';
 
 const $ = id => document.getElementById(id);
@@ -39,7 +39,11 @@ async function run(operation, report = true) {
   try {
     await operation();
   } catch (error) {
-    if (report) message(error.shortMessage ?? error.message);
+    if (report) {
+      const walletError = error.info?.error ?? error;
+      const detail = walletError.data?.originalError?.message ?? walletError.data?.message;
+      message(detail ?? walletError.message ?? error.shortMessage ?? 'The transaction could not be sent.');
+    }
   } finally {
     busy = false;
     for (const button of document.querySelectorAll('button')) button.disabled = false;
@@ -283,25 +287,46 @@ submit('lookup', fields => refresh(fields.get('id')));
 $('demo').addEventListener('click', () => run(() => setMode(true)));
 $('live').addEventListener('click', () => run(() => setMode(false)));
 $('connect').addEventListener('click', () => run(async () => { await signer(); await refresh(); }));
+async function deployContract(activeSigner, { abi, bytecode }, args, label) {
+  const from = await activeSigner.getAddress();
+  const factory = new ContractFactory(abi, bytecode);
+  const { data } = await factory.getDeployTransaction(...args);
+  const pendingKey = 'betonme:pending-deployment:' + label + ':' + from;
+  let hash = saved(pendingKey, '');
+  if (!hash) {
+    message('Checking the ' + label + ' deployment fee…');
+    const gas = await reader.estimateGas({ from, data });
+    message('Confirm the ' + label + ' deployment in MetaMask.');
+    hash = await window.ethereum.request({
+      method: 'eth_sendTransaction',
+      params: [{ from, data, gas: toQuantity(gas * 130n / 100n) }],
+    });
+    save(pendingKey, hash);
+  }
+  message('Waiting for ' + label + ' confirmation. Transaction ' + hash);
+  const receipt = await reader.waitForTransaction(hash, 1, 120000);
+  if (!receipt) throw new Error('Still waiting for ' + label + '. Use the same deploy button to resume.');
+  if (receipt.status !== 1 || !receipt.contractAddress) {
+    localStorage.removeItem(pendingKey);
+    throw new Error(label + ' deployment failed on chain. Transaction ' + hash);
+  }
+  return { address: receipt.contractAddress, pendingKey };
+}
+
 $('deploy').addEventListener('click', () => run(async () => {
   const activeSigner = await transactionSigner();
   let deployedToken = saved('betonme:deployment-token', '');
   const goldGoal = await testTokenArtifact();
   if (!deployedToken || await reader.getCode(deployedToken) !== goldGoal.runtime) {
-    message('Confirm the Gold Goal token deployment in your wallet.');
-    const tokenContract = await new ContractFactory(goldGoal.abi, goldGoal.bytecode, activeSigner).deploy();
-    await tokenContract.waitForDeployment();
-    deployedToken = await tokenContract.getAddress();
+    const deployment = await deployContract(activeSigner, goldGoal, [], 'Gold Goal');
+    deployedToken = deployment.address;
     save('betonme:deployment-token', deployedToken);
+    localStorage.removeItem(deployment.pendingKey);
   }
-  const { abi, bytecode } = await artifact();
-  message('Confirm the BetOnMe escrow deployment in your wallet.');
-  const contract = await new ContractFactory(abi, bytecode, activeSigner).deploy(deployedToken);
-  const deployedAddress = await contract.getAddress();
-  $('address').value = deployedAddress;
-  message('Waiting for escrow deployment confirmation…');
-  await contract.waitForDeployment();
-  await attach(deployedAddress);
+  const deployment = await deployContract(activeSigner, await artifact(), [deployedToken], 'BetOnMe');
+  $('address').value = deployment.address;
+  await attach(deployment.address);
+  localStorage.removeItem(deployment.pendingKey);
   message('Gold Goal and BetOnMe are deployed. Claim tokens before creating a commitment.');
 }));
 
