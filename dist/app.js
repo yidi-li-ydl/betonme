@@ -22,6 +22,7 @@ const statuses = ['Missing', 'Active', 'Achieved · stake returned', 'Failed · 
 
 let busy = false;
 let account;
+let selectedAccount;
 const deployedEscrow = '0xE19f6c5a0024B167E00A7e426b7af2eEDAc08cDD';
 let address;
 let token;
@@ -49,7 +50,7 @@ async function run(operation, report = true) {
   }
 }
 
-async function signer() {
+async function signer({ allowPermissionPrompt = false } = {}) {
   if (!window.ethereum) throw new Error('Open this page in a browser with an Ethereum wallet.');
   const request = (method, params) => window.ethereum.request({ method, params });
   await request('eth_requestAccounts');
@@ -65,8 +66,19 @@ async function signer() {
       await request('wallet_switchEthereumChain', [{ chainId }]);
     }
   }
+  let accounts = (await request('eth_accounts')).map(getAddress);
+  if (selectedAccount && !accounts.includes(selectedAccount) && allowPermissionPrompt) {
+    await request('wallet_requestPermissions', [{ eth_accounts: {} }]);
+    accounts = (await request('eth_accounts')).map(getAddress);
+  }
+  showWalletChoices(accounts);
+  const target = selectedAccount ?? accounts[0];
+  if (!target || !accounts.includes(target)) {
+    updateAccount();
+    throw new Error('Allow the selected address in MetaMask, then click Connect wallet again.');
+  }
   const wallet = new BrowserProvider(window.ethereum);
-  const activeSigner = await wallet.getSigner();
+  const activeSigner = await wallet.getSigner(target);
   updateAccount(await activeSigner.getAddress());
   return activeSigner;
 }
@@ -88,7 +100,20 @@ async function transactionSigner() {
 
 function updateAccount(next) {
   account = next && getAddress(next);
-  $('connect').textContent = account ? account.slice(0, 6) + '…' + account.slice(-4) : 'Connect wallet';
+  $('connect').textContent = account ? 'Use wallet' : 'Connect wallet';
+  $('connected-wallet').hidden = !account;
+  $('connected-wallet').textContent = account ? 'Connected wallet ' + account : '';
+  if (!account) $('token-balance').hidden = true;
+  if (account && !$('wallet-address').value) $('wallet-address').value = account;
+}
+
+function showWalletChoices(accounts) {
+  const options = accounts.map(address => {
+    const option = document.createElement('option');
+    option.value = address;
+    return option;
+  });
+  $('wallet-accounts').replaceChildren(...options);
 }
 
 async function escrow(runner = reader, target = address) {
@@ -171,6 +196,9 @@ function render(items, time = 0) {
     } else {
       element('small', time < item.deadline ? 'Review opens after the goal deadline.' : 'Waiting for the referee.', actions);
     }
+    if (account === item.participant && time < item.review) {
+      action(actions, 'Send referee 0.001 test ETH', () => fundReferee(item.referee));
+    }
   }
 }
 
@@ -204,6 +232,27 @@ async function refresh(includeId) {
   }
   save(idsKey(), known);
   render(items.reverse(), block.timestamp);
+}
+
+async function fundReferee(referee) {
+  const activeSigner = await transactionSigner();
+  const payment = {
+    from: await activeSigner.getAddress(), to: referee, value: parseUnits('0.001', 18),
+  };
+  const [gas, fees] = await Promise.all([reader.estimateGas(payment), transactionFees()]);
+  message('Confirm the 0.001 test ETH transfer to your referee in MetaMask.');
+  const hash = await window.ethereum.request({
+    method: 'eth_sendTransaction',
+    params: [{
+      ...payment, value: toQuantity(payment.value), gas: toQuantity(gas * 130n / 100n),
+      maxFeePerGas: toQuantity(fees.maxFeePerGas),
+      maxPriorityFeePerGas: toQuantity(fees.maxPriorityFeePerGas),
+    }],
+  });
+  message('Waiting for referee funding confirmation. Transaction ' + hash);
+  const receipt = await reader.waitForTransaction(hash, 1, 120000);
+  if (receipt?.status !== 1) throw new Error('Referee funding has not confirmed. Check transaction ' + hash);
+  message('The referee received 0.001 test ETH. Transaction ' + hash);
 }
 
 async function settle(id, method, achieved) {
@@ -264,7 +313,14 @@ submit('create', async fields => {
 
 submit('attach', () => attach($('address').value));
 submit('lookup', fields => refresh(fields.get('id')));
-$('connect').addEventListener('click', () => run(async () => { await signer(); await refresh(); }));
+submit('wallet-connect', async fields => {
+  const value = fields.get('wallet').trim();
+  selectedAccount = value ? getAddress(value) : undefined;
+  if (selectedAccount && account !== selectedAccount) updateAccount();
+  await signer({ allowPermissionPrompt: true });
+  await refresh();
+  message('Connected as ' + account);
+});
 async function deployContract(activeSigner, { abi, bytecode }, args, label) {
   const from = await activeSigner.getAddress();
   const factory = new ContractFactory(abi, bytecode);
@@ -340,7 +396,10 @@ $('claim').addEventListener('click', () => run(async () => {
 }));
 
 window.ethereum?.on?.('accountsChanged', accounts => {
-  updateAccount(accounts[0]);
+  const permitted = accounts.map(getAddress);
+  showWalletChoices(permitted);
+  const next = selectedAccount ? permitted.find(address => address === selectedAccount) : permitted[0];
+  updateAccount(next);
   if (!busy) run(() => refresh());
 });
 setInterval(() => {
@@ -350,4 +409,5 @@ run(async () => {
   const selectedContract = saved('betonme:gold-goal-contract', deployedEscrow);
   $('address').value = selectedContract;
   await attach(selectedContract);
+  window.ethereum?.request({ method: 'eth_accounts' }).then(accounts => showWalletChoices(accounts.map(getAddress))).catch(() => {});
 });

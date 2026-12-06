@@ -16,7 +16,12 @@
   </section>
   <div class="toolbar">
     <p class="muted">Use GOLDGOAL for stakes and test ETH for gas.</p>
-    <button id="connect">Connect wallet</button>
+    <form id="wallet-connect">
+      <label>Wallet address <input id="wallet-address" name="wallet" list="wallet-accounts" placeholder="Choose or paste 0x…" spellcheck="false" autocomplete="off"></label>
+      <datalist id="wallet-accounts"></datalist>
+      <button id="connect">Connect wallet</button>
+      <small id="connected-wallet" aria-live="polite" hidden></small>
+    </form>
   </div>
   <details id="setup" open>
     <summary>Testnet contract setup</summary>
@@ -51,5 +56,5 @@
     </section>
   </div>
 </main>
-<script type="module" src="app.js?v=testnet-only-1"></script>
+<script type="module" src="app.js?v=wallet-selection-2"></script>
 </html>
