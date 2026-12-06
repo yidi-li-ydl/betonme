@@ -68,6 +68,15 @@ async function signer() {
   return activeSigner;
 }
 
+async function transactionSigner() {
+  const activeSigner = await signer();
+  const balance = await activeSigner.provider.getBalance(await activeSigner.getAddress());
+  if (balance === 0n) {
+    throw new Error('This wallet has 0 ETH on Arbitrum Sepolia. Get test ETH using the faucet link above, then retry.');
+  }
+  return activeSigner;
+}
+
 function updateAccount(next) {
   account = next && getAddress(next);
   $('connect').textContent = account ? account.slice(0, 6) + '…' + account.slice(-4) : 'Connect wallet';
@@ -196,7 +205,7 @@ async function refresh(includeId) {
 }
 
 async function settle(id, method, achieved) {
-  const contract = await escrow(await signer());
+  const contract = await escrow(await transactionSigner());
   const tx = await (method === 'refund' ? contract.refund(id) : contract.resolve(id, achieved));
   message('Waiting for settlement confirmation…');
   await tx.wait();
@@ -238,7 +247,7 @@ submit('create', async fields => {
     return;
   }
 
-  const activeSigner = await signer();
+  const activeSigner = await transactionSigner();
   const contract = await escrow(activeSigner);
   const referee = getAddress(fields.get('referee').trim());
   const beneficiary = getAddress(fields.get('beneficiary').trim());
@@ -275,7 +284,7 @@ $('demo').addEventListener('click', () => run(() => setMode(true)));
 $('live').addEventListener('click', () => run(() => setMode(false)));
 $('connect').addEventListener('click', () => run(async () => { await signer(); await refresh(); }));
 $('deploy').addEventListener('click', () => run(async () => {
-  const activeSigner = await signer();
+  const activeSigner = await transactionSigner();
   let deployedToken = saved('betonme:deployment-token', '');
   const goldGoal = await testTokenArtifact();
   if (!deployedToken || await reader.getCode(deployedToken) !== goldGoal.runtime) {
@@ -297,7 +306,7 @@ $('deploy').addEventListener('click', () => run(async () => {
 }));
 
 $('claim').addEventListener('click', () => run(async () => {
-  const activeSigner = await signer();
+  const activeSigner = await transactionSigner();
   const { abi } = await testTokenArtifact();
   const goldGoal = new Contract(token, abi, activeSigner);
   if (await goldGoal.claimed(await activeSigner.getAddress())) {
